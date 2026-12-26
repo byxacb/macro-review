@@ -584,6 +584,11 @@ details.reveal p{font-size:13px;line-height:1.82;margin:0 0 10px;color:var(--ink
 /* quiz result: beat .screen h3 specificity */
 .quiz-result .qr-title{font-family:var(--serif);font-size:21px;line-height:1.35;margin:0 0 4px;color:#fbf3e4}
 
+/* learning log / resume line */
+.hero-resume{margin:8px 0 0;font-size:11.5px;line-height:1.6;color:rgba(246,239,225,.72);letter-spacing:.01em}
+.hero-resume:before{content:"◷ ";color:var(--gold-2)}
+@media (max-width:720px){.hero-resume{font-size:10.8px}}
+
 
 /* ===== review.css ===== */
 /* =========================================================
@@ -2164,6 +2169,7 @@ details.reveal p{font-size:13px;line-height:1.82;margin:0 0 10px;color:var(--ink
             <button class="btn btn--line" id="start-btn" type="button">从第 1 关开始</button>
           </div>
           <p class="hero-note">离线可用 · 进度存在本机 · 手机优先设计</p>
+          <p class="hero-resume" id="resume-note" hidden></p>
         </div>
         <aside class="hero-ledger" aria-label="学习进度">
           <div class="ledger-head"><span class="ledger-kicker">LEARNING LEDGER</span><span class="ledger-chip">2026 秋</span></div>
@@ -6284,7 +6290,7 @@ window.MACRO_WIDGETS_AUTO = false;
 
   /* ---------------- utils ---------------- */
   function freshState() {
-    return { unlocked: 1, completed: [], scores: {}, steps: {}, freeMode: false, custom: [] };
+    return { unlocked: 1, completed: [], scores: {}, steps: {}, freeMode: false, custom: [], last: null };
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function numOf(id) { return parseInt(id.slice(2), 10); }
@@ -6322,6 +6328,9 @@ window.MACRO_WIDGETS_AUTO = false;
       if (parsed.steps && typeof parsed.steps === 'object') s.steps = parsed.steps;
       if (parsed.freeMode === true) s.freeMode = true;
       if (Array.isArray(parsed.custom)) s.custom = parsed.custom;
+      if (parsed.last && typeof parsed.last === 'object' && IDS.indexOf(parsed.last.id) >= 0) {
+        s.last = { id: parsed.last.id, step: Math.max(0, parseInt(parsed.last.step, 10) || 0), at: Number(parsed.last.at) || 0 };
+      }
     } catch (e) { /* ignore bad JSON */ }
     return s;
   }
@@ -6342,6 +6351,18 @@ window.MACRO_WIDGETS_AUTO = false;
   function nextIncomplete() {
     for (var i = 0; i < IDS.length; i++) if (state.completed.indexOf(IDS[i]) < 0) return IDS[i];
     return null;
+  }
+  function resumeId() {
+    var l = state.last;
+    if (l && IDS.indexOf(l.id) >= 0 && state.completed.indexOf(l.id) < 0 && isUnlocked(IDS.indexOf(l.id))) return l.id;
+    return nextIncomplete();
+  }
+  function fmtWhen(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    if (isNaN(d.getTime())) return '';
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
   function passScore(level) { return Math.ceil((level._quiz.length || 4) * 0.75); }
   function answerText(level, i) { return letter(i) + '．' + (level._quiz[parseInt(i, 10)] ? '' : ''); }
@@ -6485,7 +6506,7 @@ window.MACRO_WIDGETS_AUTO = false;
   function refreshUI() {
     var doneCount = state.completed.length;
     var total = IDS.length || 1;
-    var nextId = nextIncomplete();
+    var nextId = resumeId();
     var nextIdx = nextId ? IDS.indexOf(nextId) : -1;
     var nextLevel = nextId ? levels[nextIdx] : null;
     var ring = $('hero-ring');
@@ -6497,7 +6518,21 @@ window.MACRO_WIDGETS_AUTO = false;
     if (hn) hn.textContent = nextLevel ? ('第 ' + nextLevel._meta.num + ' 关 · ' + nextLevel._meta.title) : '十关全部通关';
     if (hd) hd.textContent = nextLevel ? (nextLevel._meta.subtitle || nextLevel._meta.goal) : '去复习资料区，用老师原题收尾';
     var cont = $('continue-btn');
-    if (cont) cont.innerHTML = (nextId ? '继续闯关' : '去复习资料') + ' <span aria-hidden="true">→</span>';
+    if (cont) cont.innerHTML = (nextId ? '继续闯关' : (reviewOpen() ? '去复习资料' : '回学习地图')) + ' <span aria-hidden="true">→</span>';
+    var note = $('resume-note');
+    if (note) {
+      var info = '';
+      if (state.last && IDS.indexOf(state.last.id) >= 0) {
+        var lv0 = levels[IDS.indexOf(state.last.id)];
+        var done0 = state.completed.indexOf(state.last.id) >= 0;
+        var st0 = Math.max(0, state.last.step || 0);
+        var body0 = lv0 ? (lv0._bodyCount || 1) : 1;
+        var where0 = st0 > 0 ? ('第 ' + Math.min(st0, body0) + ' / ' + body0 + ' 页') : '刚打开封面';
+        info = '上次学到：第 ' + lv0._meta.num + ' 关 · ' + lv0._meta.title + ' · ' + where0 + (done0 ? ' · 已通关' : '') + (state.last.at ? '（' + fmtWhen(state.last.at) + '）' : '');
+      }
+      if (info) { note.textContent = info + '　进度已保存在本机'; note.hidden = false; }
+      else { note.hidden = true; }
+    }
     var st = $('start-btn');
     if (st) st.textContent = '从第 1 关开始';
 
@@ -6628,6 +6663,7 @@ window.MACRO_WIDGETS_AUTO = false;
     level.classList.toggle('is-quiz', isQuiz);
     if (isQuiz && !level._quizRun) level._quizRun = newRun(level);
     state.steps[level.id] = step;
+    state.last = { id: level.id, step: step, at: Date.now() };
     saveState();
     renderBar(level);
     renderDots(level);
@@ -6884,7 +6920,7 @@ window.MACRO_WIDGETS_AUTO = false;
 
     var cont = $('continue-btn');
     if (cont) cont.addEventListener('click', function () {
-      var next = nextIncomplete();
+      var next = resumeId();
       if (next) openLevel(next);
       else if (reviewOpen()) openReview();
       else goHome();
@@ -6935,6 +6971,12 @@ window.MACRO_WIDGETS_AUTO = false;
     if (hash === 'review') { if (reviewOpen()) openReview(); else { goHome(); } return; }
     if (hash && IDS.indexOf(hash) >= 0) {
       var idx = IDS.indexOf(hash);
+      if (state.completed.indexOf(hash) >= 0) {
+        var target = nextIncomplete();
+        if (target && isUnlocked(IDS.indexOf(target))) { openLevel(target, { fromHash: true }); return; }
+        if (reviewOpen()) { openReview(); return; }
+        goHome(); return;
+      }
       if (isUnlocked(idx)) openLevel(hash, { fromHash: true });
       else { goHome(); showToast('这一关还没解锁，先通关前面的关卡吧'); return; }
     }
